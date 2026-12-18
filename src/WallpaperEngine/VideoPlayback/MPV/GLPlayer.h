@@ -6,6 +6,7 @@
 #include <GL/glew.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
+#include <atomic>
 #include <string>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
@@ -65,6 +66,7 @@ protected:
     GLuint m_fbo = GL_NONE;
     mutable int64_t m_width;
     mutable int64_t m_height;
+    mutable std::atomic<bool> m_framePending { false };
     mpv_handle* m_handle = nullptr;
     mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;

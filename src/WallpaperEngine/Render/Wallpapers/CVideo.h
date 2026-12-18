@@ -11,10 +11,9 @@ class CVideo final : public CWallpaper {
 public:
     CVideo (
 	const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
-	const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
+	const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode,
+	const CVideo* mirror = nullptr
     );
-
-    ~CVideo () override;
 
     const Data::Model::Video& getVideo () const;
 
@@ -29,8 +28,12 @@ protected:
     friend class CWallpaper;
 
 private:
-    GLPlayerUniquePtr m_player;
+    struct Playback {
+	GLPlayerUniquePtr player;
+	std::optional<uint32_t> lastRenderedFrame;
+	bool muted = false;
+    };
 
-    bool m_muted = false;
+    std::shared_ptr<Playback> m_playback;
 };
 } // namespace WallpaperEngine::Render::Wallpapers

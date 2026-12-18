@@ -126,6 +126,10 @@ void GLPlayer::render () const {
 	return;
     }
 
+    // Video wallpapers keep their framebuffer contents until mpv supplies another frame.
+    const bool framePending = this->m_file && this->m_framePending.exchange (false);
+    bool resized = false;
+
     // read all the events available
     while (true) {
 	const mpv_event* event = mpv_wait_event (this->m_handle, 0);
@@ -148,15 +152,21 @@ void GLPlayer::render () const {
 	    continue;
 	}
 
-	if (width < 0 || height < 0) {
+	if (width <= 0 || height <= 0 || (width == this->m_width && height == this->m_height)) {
 	    continue;
 	}
 
 	this->m_width = width;
 	this->m_height = height;
+	resized = true;
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
+
+    if (this->m_file && !resized
+	&& (!framePending || !(mpv_render_context_update (this->m_renderContext) & MPV_RENDER_UPDATE_FRAME))) {
+	return;
     }
 
     // render the next
@@ -242,6 +252,13 @@ void GLPlayer::init () {
 	sLog.exception ("Failed to initialize MPV's GL context");
     }
 
+    if (this->m_file) {
+	mpv_render_context_set_update_callback (
+	    this->m_renderContext,
+	    [] (void* player) { static_cast<GLPlayer*> (player)->m_framePending.store (true); }, this
+	);
+    }
+
     // mute the video if required
     mpv_set_property_string (this->m_handle, "mute", this->m_muted ? "yes" : "no");
     // ensure play/pause status is respected too
@@ -285,6 +302,9 @@ void GLPlayer::play () {
 void GLPlayer::stop () {
     // clean up mpv and get it ready to start again at some point
     if (this->m_renderContext) {
+	if (this->m_file) {
+	    mpv_render_context_set_update_callback (this->m_renderContext, nullptr, nullptr);
+	}
 	mpv_render_context_free (this->m_renderContext);
 	this->m_renderContext = nullptr;
     }

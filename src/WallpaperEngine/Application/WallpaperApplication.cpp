@@ -8,6 +8,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
 #include "WallpaperEngine/Render/RenderContext.h"
+#include "WallpaperEngine/Render/Wallpapers/CVideo.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
 #include "WallpaperEngine/Data/Parsers/ProjectParser.h"
@@ -743,7 +744,9 @@ void WallpaperApplication::prepareOutputs () {
     // initialize render context
     m_renderContext
 	= std::make_unique<WallpaperEngine::Render::RenderContext> (*m_videoDriver, *this, *this->m_mediaSource);
-    // create a new background for each screen
+    // Share playback for fixed videos with the same source and texture sampling settings.
+    using WallpaperEngine::Render::Wallpapers::CVideo;
+    std::map<std::pair<std::filesystem::path, uint32_t>, const CVideo*> mirrorVideos;
 
     // set all the specific wallpapers required (skip span group synthetic keys)
     for (const auto& [background, info] : this->m_backgrounds) {
@@ -758,6 +761,20 @@ void WallpaperApplication::prepareOutputs () {
 	const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
 	    ? clampIt->second
 	    : this->m_context.settings.render.window.clamp;
+
+	if (info->wallpaper->is<Video> () && !this->m_activePlaylists.contains (background)) {
+	    const auto& video = *info->wallpaper->as<Video> ();
+	    const auto source = video.project.assetLocator->physicalPath (video.filename);
+	    auto [entry, firstOutput] = mirrorVideos.try_emplace ({ source, clamp }, nullptr);
+	    auto wallpaper = std::make_shared<CVideo> (
+		video, *m_renderContext, *m_audioContext, scaling, clamp, entry->second
+	    );
+	    if (firstOutput) {
+		entry->second = wallpaper.get ();
+	    }
+	    m_renderContext->setWallpaper (background, std::move (wallpaper));
+	    continue;
+	}
 
 	m_renderContext->setWallpaper (
 	    background,
