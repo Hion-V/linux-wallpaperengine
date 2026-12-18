@@ -3,11 +3,8 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-// Blur My Shell applies its selected effect pipeline to each of these widgets.
-// v72 put the image BackgroundActor directly inside the widget; v73 and newer
-// put it in a source container. A live child of the effect widget is processed
-// by the same effects without replacing its pipeline or settings.
 const GROUP_NAME = 'bms-overview-backgroundgroup';
+const CONTAINER_NAME = 'bms-overview-backgrounds';
 const WIDGET_NAME = 'bms-overview-blurred-widget';
 
 export class BlurMyShellWallpapers {
@@ -21,6 +18,13 @@ export class BlurMyShellWallpapers {
         this._root = Main.layoutManager.overviewGroup;
         this._rootSignals = ['child-added', 'child-removed'].map(signal =>
             this._root.connect(signal, () => this._queueRefresh()));
+        // Current BMS recreates its shared captures when the pipeline changes.
+        this._uiGroup = Main.uiGroup;
+        this._uiSignals = ['child-added', 'child-removed'].map(signal =>
+            this._uiGroup?.connect(signal, (_actor, child) => {
+                if (child.name === 'bms-shared-backgrounds')
+                    this._queueRefresh();
+            }));
         this.refresh();
     }
 
@@ -37,7 +41,23 @@ export class BlurMyShellWallpapers {
     }
 
     refresh() {
-        const group = this._root.get_children().find(actor => actor.name === GROUP_NAME) ?? null;
+        const children = this._root.get_children();
+        const container = children.find(actor => actor.name === CONTAINER_NAME);
+        const group = (container?.get_children() ?? children)
+            .find(actor => actor.name === GROUP_NAME) ?? null;
+        const sharedGroup = global.blur_my_shell?._shared_backgrounds?.group ?? null;
+        if (sharedGroup !== this._sharedGroup) {
+            this._disconnectSharedGroup();
+            this._sharedGroup = sharedGroup;
+            if (sharedGroup) {
+                this._sharedSignals = ['child-added', 'child-removed'].map(signal =>
+                    sharedGroup.connect(signal, () => this._queueRefresh()));
+                this._sharedSignals.push(sharedGroup.connect('destroy', () => {
+                    this._disconnectSharedGroup();
+                    this._queueRefresh();
+                }));
+            }
+        }
         if (group !== this._group) {
             this._detachGroup();
             this._group = group;
@@ -109,18 +129,23 @@ export class BlurMyShellWallpapers {
 
     _sync(record) {
         const {widget} = record;
-        const background = this._findBackground(widget, record.clone);
-        const monitor = background ? Main.layoutManager.monitors[background.monitor] : null;
-        const source = monitor ? this._sourceForMonitor(background.monitor) : null;
-        if (source !== record.source)
+        // StaticBlur views paint a captured texture. Insert the wallpaper in
+        // the actor feeding that capture so BMS applies its selected effects.
+        const target = 'background' in widget ? widget.background?.pipeline?.actor : widget;
+        const index = widget.monitorIndex ?? this._findBackground(widget, record.clone)?.monitor;
+        const monitor = Main.layoutManager.monitors[index];
+        const source = target && monitor ? this._sourceForMonitor(index) : null;
+        if (source !== record.source || target !== record.target)
             this._clearClone(record);
         if (!source)
             return;
         if (!record.clone) {
             record.source = source;
+            record.target = target;
             record.clone = new Clutter.Clone({source, reactive: false});
             record.sourceDestroy = source.connect('destroy', () => this._clearClone(record));
-            widget.add_child(record.clone);
+            record.targetDestroy = target.connect('destroy', () => this._clearClone(record));
+            target.add_child(record.clone);
         }
         if (record.width !== monitor.width || record.height !== monitor.height) {
             record.clone.set_position(0, 0);
@@ -128,8 +153,8 @@ export class BlurMyShellWallpapers {
             record.width = monitor.width;
             record.height = monitor.height;
         }
-        if (widget.get_last_child() !== record.clone)
-            widget.set_child_above_sibling(record.clone, null);
+        if (target.get_last_child() !== record.clone)
+            target.set_child_above_sibling(record.clone, null);
     }
 
     _clearClone(record) {
@@ -137,6 +162,10 @@ export class BlurMyShellWallpapers {
             record.source.disconnect(record.sourceDestroy);
         record.sourceDestroy = 0;
         record.source = null;
+        if (record.targetDestroy)
+            record.target.disconnect(record.targetDestroy);
+        record.targetDestroy = 0;
+        record.target = null;
         record.clone?.destroy();
         record.clone = null;
         record.width = record.height = null;
@@ -168,6 +197,13 @@ export class BlurMyShellWallpapers {
             this._remove(widget);
     }
 
+    _disconnectSharedGroup() {
+        for (const id of this._sharedSignals ?? [])
+            this._sharedGroup.disconnect(id);
+        this._sharedSignals = [];
+        this._sharedGroup = null;
+    }
+
     destroy() {
         this._active = false;
         if (this._pending)
@@ -175,6 +211,9 @@ export class BlurMyShellWallpapers {
         this._pending = 0;
         for (const id of this._rootSignals)
             this._root.disconnect(id);
+        for (const id of this._uiSignals)
+            this._uiGroup?.disconnect(id);
+        this._disconnectSharedGroup();
         this._detachGroup();
         this._sourceForMonitor = null;
         this._root = null;

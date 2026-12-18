@@ -45,6 +45,7 @@ function setup() {
     const sources = new Map();
     let next = 0;
     const context = vm.createContext({
+        global: {},
         Clutter: {Clone: Actor}, Meta: {BackgroundActor},
         GLib: {PRIORITY_DEFAULT_IDLE: 0, SOURCE_REMOVE: false,
             idle_add(_priority, callback) { pending.set(++next, callback); return next; },
@@ -105,6 +106,35 @@ test('finds v73+ backgrounds nested in the pipeline source container', () => {
     assert.deepEqual(record.clone.size, [1920, 1080]);
     t.mirrors.destroy();
     assert.equal(pipelineSource.signals.size, 0);
+});
+
+test('feeds the shared blur capture and follows pipeline replacement', () => {
+    const t = setup();
+    const wrapper = new Actor({name: 'bms-overview-backgrounds'});
+    const group = new Actor({name: 'bms-overview-backgroundgroup'});
+    const target = new Actor();
+    const widget = new Actor({
+        name: 'bms-overview-blurred-widget',
+        monitorIndex: 1,
+        background: {pipeline: {actor: target}},
+    });
+    t.root.add_child(wrapper);
+    wrapper.add_child(group);
+    group.add_child(widget);
+    t.sources.set(1, new Actor());
+    t.flush();
+    const clone = target.children[0];
+    assert.equal(clone.source, t.sources.get(1));
+    assert.equal(widget.children.length, 0);
+
+    target.destroy();
+    const replacement = new Actor();
+    widget.background = {pipeline: {actor: replacement}};
+    t.mirrors.refresh();
+    assert.ok(clone.destroyed);
+    assert.equal(replacement.children[0].source, t.sources.get(1));
+    t.mirrors.destroy();
+    assert.equal(replacement.children.length, 0);
 });
 
 test('does nothing without BMS; late enable adds live sources under existing blur effects', () => {

@@ -42,7 +42,7 @@ class Actor {
     }
 }
 
-function setup() {
+function setup(modernShader = false) {
     class Background extends Actor {
         constructor(index) { super(); this._init(index); }
         _init(index) {
@@ -83,11 +83,12 @@ function setup() {
         {x: 0, y: 0, width: 1024, height: 768},
     ];
     const context = vm.createContext({
-        Clutter: {Clone: Actor, Actor, LayoutManager: class {}, ActorBox: class {
+        Clutter: {Clone: Actor, Actor, LayoutManager: class {}, ShaderEffect: Effect, ActorBox: class {
             set_origin(x, y) { this.x = x; this.y = y; }
             set_size(width, height) { this.width = width; this.height = height; }
-        }}, Cogl: {}, GObject: {registerClass: c => c},
-        Shell: {GLSLEffect: Effect}, InjectionManager,
+        }}, Cogl: {SnippetHook: {FRAGMENT: 1}, Snippet: {new: (hook, declarations, code) =>
+            ({hook, declarations, code})}}, GObject: {registerClass: c => c},
+        Shell: modernShader ? {} : {GLSLEffect: Effect}, InjectionManager,
         WorkspaceBackground: Background, WorkspaceThumbnail: Thumbnail,
         Main: {layoutManager: {overviewGroup: group, monitors,
             getWorkAreaForMonitor: index => ({...monitors[index], y: 32, height: monitors[index].height - 32})}},
@@ -100,6 +101,16 @@ function setup() {
     return {mirrors, sources, existing, Background, Thumbnail, display,
         originalBackground, originalThumbnail};
 }
+
+test('GNOME 51 uses Clutter.ShaderEffect and updates uniforms by name', () => {
+    const t = setup(true);
+    t.sources.set(0, new Actor());
+    t.mirrors.refresh();
+    const effect = t.mirrors._targets.get(t.existing).effect;
+    assert.deepEqual(effect.uniforms.get('wallpaper_bounds'), [0, 32, 1280, 688]);
+    assert.equal(effect.vfunc_get_static_snippet().hook, 1);
+    t.mirrors.destroy();
+});
 
 test('existing and new workspaces select the correct monitor and reuse live sources', () => {
     const t = setup();

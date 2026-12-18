@@ -7,45 +7,66 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {WorkspaceThumbnail} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
+const CLIP_DECLARATIONS = `
+    uniform vec2 wallpaper_size;
+    uniform vec4 wallpaper_bounds;
+    uniform float wallpaper_radius;
+`;
+const CLIP_CODE = `
+    vec2 point = cogl_tex_coord_in[0].xy * wallpaper_size;
+    vec2 half_size = wallpaper_bounds.zw * 0.5;
+    vec2 center = wallpaper_bounds.xy + half_size;
+    float radius = min(wallpaper_radius, min(half_size.x, half_size.y));
+    vec2 edge = abs(point - center) - half_size + vec2(radius);
+    float distance = length(max(edge, vec2(0.0)))
+        + min(max(edge.x, edge.y), 0.0) - radius;
+    float aa = max(fwidth(distance), 0.001);
+    cogl_color_out *= 1.0 - smoothstep(-aa, aa, distance);
+`;
+
 // BackgroundContent clips its own texture, not its actor's children. Apply the
 // same work-area bounds and animated corner radius to the live window clone.
-const OverviewClip = GObject.registerClass(
-class WallpaperOverviewClip extends Shell.GLSLEffect {
-    vfunc_build_pipeline() {
-        this.add_glsl_snippet(Cogl.SnippetHook.FRAGMENT, `
-            uniform vec2 wallpaper_size;
-            uniform vec4 wallpaper_bounds;
-            uniform float wallpaper_radius;
-        `, `
-            vec2 point = cogl_tex_coord_in[0].xy * wallpaper_size;
-            vec2 half_size = wallpaper_bounds.zw * 0.5;
-            vec2 center = wallpaper_bounds.xy + half_size;
-            float radius = min(wallpaper_radius, min(half_size.x, half_size.y));
-            vec2 edge = abs(point - center) - half_size + vec2(radius);
-            float distance = length(max(edge, vec2(0.0)))
-                + min(max(edge.x, edge.y), 0.0) - radius;
-            float aa = max(fwidth(distance), 0.001);
-            cogl_color_out *= 1.0 - smoothstep(-aa, aa, distance);
-        `, false);
-    }
+function updateClip(effect, monitor, workArea, radius) {
+    const values = [monitor.width, monitor.height, workArea.x - monitor.x, workArea.y - monitor.y,
+        workArea.width, workArea.height, radius];
+    const setUniform = (name, components, uniformValues) => {
+        const key = Shell.GLSLEffect ? effect.get_uniform_location(name) : name;
+        effect.set_uniform_float(key, components, uniformValues);
+    };
+    const old = effect._values;
+    if (!old || values.slice(0, 2).some((value, i) => value !== old[i]))
+        setUniform('wallpaper_size', 2, values.slice(0, 2));
+    if (!old || values.slice(2, 6).some((value, i) => value !== old[i + 2]))
+        setUniform('wallpaper_bounds', 4, values.slice(2, 6));
+    if (!old || radius !== old[6])
+        setUniform('wallpaper_radius', 1, [radius]);
+    effect._values = values;
+}
 
-    invalidate() { this._values = null; }
+let OverviewClip;
+if (Shell.GLSLEffect) {
+    OverviewClip = GObject.registerClass(
+    class WallpaperOverviewClip extends Shell.GLSLEffect {
+        vfunc_build_pipeline() {
+            this.add_glsl_snippet(Cogl.SnippetHook.FRAGMENT,
+                CLIP_DECLARATIONS, CLIP_CODE, false);
+        }
 
-    update(monitor, workArea, radius) {
-        const values = [monitor.width, monitor.height, workArea.x - monitor.x, workArea.y - monitor.y,
-            workArea.width, workArea.height, radius];
-        const old = this._values;
-        if (!old || values.slice(0, 2).some((value, i) => value !== old[i]))
-            this.set_uniform_float(this.get_uniform_location('wallpaper_size'),
-                2, values.slice(0, 2));
-        if (!old || values.slice(2, 6).some((value, i) => value !== old[i + 2]))
-            this.set_uniform_float(this.get_uniform_location('wallpaper_bounds'),
-                4, values.slice(2, 6));
-        if (!old || radius !== old[6])
-            this.set_uniform_float(this.get_uniform_location('wallpaper_radius'), 1, [radius]);
-        this._values = values;
-    }
-});
+        invalidate() { this._values = null; }
+        update(monitor, workArea, radius) { updateClip(this, monitor, workArea, radius); }
+    });
+} else {
+    OverviewClip = GObject.registerClass(
+    class WallpaperOverviewClip extends Clutter.ShaderEffect {
+        vfunc_get_static_snippet() {
+            return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
+                CLIP_DECLARATIONS, CLIP_CODE);
+        }
+
+        invalidate() { this._values = null; }
+        update(monitor, workArea, radius) { updateClip(this, monitor, workArea, radius); }
+    });
+}
 
 // The workspace card can have a different aspect ratio from its monitor (for
 // example when the search field, dash, and thumbnails take up vertical space).

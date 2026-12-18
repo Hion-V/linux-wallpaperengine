@@ -3,13 +3,14 @@
   "name": "Linux Wallpaper Engine Bridge",
   "description": "Place registered Linux Wallpaper Engine Wayland surfaces on the GNOME desktop.",
   "shell-version": [
-    "50"
+    "50",
+    "51"
   ],
   "session-modes": [
     "user",
     "unlock-dialog"
   ],
-  "version": 6,
+  "version": 11,
   "url": "https://github.com/Almamu/linux-wallpaperengine",
   "settings-schema": "org.gnome.shell.extensions.linux-wallpaperengine"
 }

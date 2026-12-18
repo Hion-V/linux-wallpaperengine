@@ -1,4 +1,4 @@
-# NixOS and GNOME 50
+# NixOS and GNOME 50/51
 
 The flake builds this checkout, including the GNOME bridge changes. It provides
 `linux-wallpaperengine` (also `default`), `gnome-extension`, a development shell,
@@ -113,13 +113,13 @@ returns a unique app ID. The renderer creates an xdg-shell surface with that ID.
 Only a native Wayland window with both the registered ID and PID is accepted;
 each registration can claim one window.
 
-GNOME 50's Mutter desktop window type supplies bottom stacking, no initial focus,
+GNOME 50/51's Mutter desktop window type supplies bottom stacking, no initial focus,
 and visibility on all workspaces. The extension hides the window from window
 lists and sizes it to the full monitor, including the area behind the panel.
 The desktop surface stays in Mutter's window group. In Activities, live Clutter
 clones supply each monitor's wallpaper to the large workspace previews and the
 small thumbnail strip, behind application previews. Scoped, reversible hooks on
-GNOME 50's overview actor constructors also cover newly created workspaces.
+GNOME 50/51's overview actor constructors also cover newly created workspaces.
 During desktop workspace switches, monitors with a running wallpaper omit
 GNOME's scale-dependent inter-workspace spacing so adjacent wallpaper copies
 meet edge-to-edge. Disabling the extension restores the original spacing.
@@ -187,7 +187,7 @@ journalctl --user -b | rg 'linux-wallpaperengine|WallpaperBridge|JS ERROR'
 After changing extension JavaScript, log out and in. Disabling and enabling an
 extension does not reliably invalidate GNOME's JavaScript module cache.
 
-Run GNOME 50 integration tests in a disposable VM. A previous host test coincided
+Run GNOME integration tests in a disposable VM. A previous host test coincided
 with a desktop Shell crash; a private bus does not isolate GPU or system resources.
 The test requires explicit opt-in, with `gnome-shell`, `dconf`, `gdbus`,
 `glib-compile-schemas`, `dbus-run-session`, and Python on PATH:

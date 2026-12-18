@@ -73,7 +73,7 @@ blocking the caller, malformed/late replies, foreign signals, timeouts and
 service-owner restart.
 
 These checks do not establish a desktop FPS or CPU speedup. Actual scanout and
-Shell integration should be validated in a disposable GNOME 50 VM before rollout.
+Shell integration should be validated in a disposable GNOME 50 or 51 VM before rollout.
 The existing headless compositor test explicitly warns against running it on a
 working desktop because an earlier run coincided with a Shell crash. This branch
 does not replace or reload the user's running extension.

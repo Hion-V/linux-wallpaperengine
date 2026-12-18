@@ -1,5 +1,5 @@
 {
-  description = "Wallpaper Engine for Linux with a GNOME 50 desktop bridge";
+  description = "Wallpaper Engine for Linux with a GNOME 50/51 desktop bridge";
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     glslang-WallpaperEngine = { url = "github:Almamu/glslang-WallpaperEngine/b775500a153f5ceb0e4b6f366b79c4c57521bb62"; flake = false; };
@@ -16,10 +16,8 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       eachSystem = nixpkgs.lib.genAttrs systems;
-    in {
-      packages = eachSystem (system:
+      makePackages = pkgs:
         let
-          pkgs = import nixpkgs { inherit system; };
           engine = pkgs.linux-wallpaperengine.overrideAttrs (old: {
             version = "0.0.1-gnome-bridge";
             src = pkgs.lib.fileset.toSource {
@@ -52,7 +50,7 @@
           });
           extension = pkgs.stdenvNoCC.mkDerivation {
             pname = "gnome-shell-extension-linux-wallpaperengine";
-            version = "6";
+            version = "11";
             src = ./gnome-extension;
             nativeBuildInputs = [ pkgs.glib ];
             dontBuild = true;
@@ -64,7 +62,9 @@
             passthru.extensionUuid = "linux-wallpaperengine@almamu.github.io";
             meta = { platforms = systems; license = pkgs.lib.licenses.gpl3Plus; };
           };
-        in { default = engine; linux-wallpaperengine = engine; gnome-extension = extension; });
+        in { default = engine; linux-wallpaperengine = engine; gnome-extension = extension; };
+    in {
+      packages = eachSystem (system: makePackages (import nixpkgs { inherit system; }));
       apps = eachSystem (system: {
         default = {
           type = "app";
@@ -131,11 +131,13 @@
         let pkgs = import nixpkgs { inherit system; };
         in { default = pkgs.mkShell { inputsFrom = [ self.packages.${system}.default ]; }; });
       nixosModules.default = { pkgs, lib, config, ... }:
-        let cfg = config.programs.linux-wallpaperengine;
+        let
+          cfg = config.programs.linux-wallpaperengine;
+          hostPackages = makePackages pkgs;
         in {
           options.programs.linux-wallpaperengine.enable = lib.mkEnableOption "Wallpaper Engine and its GNOME Shell bridge";
           config = lib.mkIf cfg.enable {
-            environment.systemPackages = with self.packages.${pkgs.stdenv.hostPlatform.system}; [ linux-wallpaperengine gnome-extension ];
+            environment.systemPackages = [ hostPackages.linux-wallpaperengine hostPackages.gnome-extension ];
           };
         };
     };

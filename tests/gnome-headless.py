@@ -171,6 +171,36 @@ blur=false
         app = None
         try:
             wait_for(lambda: state()['ready'])
+            if picker := os.environ.get('LWE_TEST_ELECTRON_PICKER'):
+                action('hide')
+                picker_env = {**os.environ, 'WAYLAND_DISPLAY': 'lwe-test'}
+                with (directory / 'picker.log').open('w') as log:
+                    picker_process = subprocess.Popen(
+                        [picker, '--ozone-platform=wayland', '--disable-gpu',
+                         f'--user-data-dir={directory / "picker-profile"}'],
+                        env=picker_env, stdout=log, stderr=subprocess.STDOUT)
+                    try:
+                        wait_for(lambda: any(
+                            'wallpaper' in (window['title'] or '').lower()
+                            for window in state()['applications']))
+                        time.sleep(4)
+                        assert picker_process.poll() is None, 'Wallpaper picker exited'
+                        screenshot = directory / 'picker.png'
+                        call('/org/gnome/Shell/Screenshot', 'org.gnome.Shell.Screenshot.Screenshot',
+                             'false', 'false', str(screenshot))
+                        assert screenshot.exists()
+                        print(f'PASS: Electron picker opened. Screenshot: {screenshot}', flush=True)
+                    finally:
+                        if picker_process.poll() is None:
+                            picker_process.terminate()
+                            picker_process.wait(timeout=10)
+            if os.environ.get('LWE_TEST_BRIDGE_ONLY') == '1':
+                current = state()
+                assert len(current['monitors']) == 2, current
+                assert not current['windows'], current
+                call('/org/gnome/Shell', 'org.gnome.Shell.Extensions.DisableExtension', UUID)
+                print('PASS: bridge loads and exports diagnostics in an isolated GNOME session')
+                return
             action('hide')
             renderer_env = {**os.environ, 'WAYLAND_DISPLAY': 'lwe-test', 'SDL_AUDIODRIVER': 'dummy'}
             app = subprocess.Popen([
@@ -343,7 +373,7 @@ def main():
                 fullscreen: a.meta_window.is_fullscreen(), monitor: a.meta_window.get_monitor(),
             })),
             blurMirrors: [...this._blurMyShell._widgets.values()].map(r => ({
-                live: !!r.clone?.get_source(), effects: r.widget.get_effects().length,
+                live: !!r.clone?.get_source(), effects: r.target?.get_effects().length ?? 0,
             })),
             mirrors: [...this._overview._targets.values()].map(r => ({
                 thumbnail: r.thumbnail, live: !!r.clone?.get_source(),
